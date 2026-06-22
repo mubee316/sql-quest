@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SQL Quest — Learn SQL by Playing</title>
+<meta name="description" content="A gamified, browser-based SQL learning game running real SQLite via WebAssembly." />
+<style>
+  /* ----------  Design tokens  ---------- */
+  :root{
+    --bg:#080b12;
+    --bg-glow1:rgba(34,211,238,.10);
+    --bg-glow2:rgba(99,102,241,.12);
+    --panel:#111826;
+    --panel-2:#0d131f;
+    --panel-3:#0a0f18;
+    --border:#1d2738;
+    --border-2:#27344a;
+    --text:#e8eef7;
+    --muted:#93a1b8;
+    --muted-2:#5f6c81;
+    --accent:#22d3ee;
+    --accent-2:#6366f1;
+    --green:#34d399;
+    --green-soft:rgba(52,211,153,.12);
+    --red:#f87171;
+    --red-soft:rgba(248,113,113,.10);
+    --amber:#fbbf24;
+    --amber-soft:rgba(251,191,36,.10);
+    --mono:ui-monospace,"SF Mono","Fira Code","Cascadia Code",Consolas,"Liberation Mono",monospace;
+    --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --r:14px;
+    --shadow:0 18px 40px -22px rgba(0,0,0,.8);
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--sans);
+    color:var(--text);
+    background:
+      radial-gradient(1100px 600px at 12% -8%, var(--bg-glow1), transparent 60%),
+      radial-gradient(1000px 700px at 110% 0%, var(--bg-glow2), transparent 55%),
+      var(--bg);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+    line-height:1.55;
+  }
+  ::selection{background:rgba(34,211,238,.28)}
+  button{font-family:inherit}
+  h1,h2,h3{line-height:1.2}
+
+  /* ----------  Top bar  ---------- */
+  .topbar{
+    position:sticky;top:0;z-index:30;
+    display:flex;align-items:center;gap:22px;flex-wrap:wrap;
+    padding:14px clamp(16px,4vw,40px);
+    background:rgba(8,11,18,.72);
+    backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--border);
+  }
+  .brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:19px;letter-spacing:.2px}
+  .brand .logo{
+    width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:18px;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    box-shadow:0 6px 18px -6px rgba(99,102,241,.7);
+  }
+  .brand .grad{
+    background:linear-gradient(90deg,var(--accent),#a5b4fc);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .brand small{display:block;font-size:11px;font-weight:500;color:var(--muted-2);letter-spacing:.4px;margin-top:-2px}
+
+  .stats{display:flex;align-items:center;gap:18px;margin-left:auto;flex-wrap:wrap}
+  .xp-pill{
+    display:flex;align-items:baseline;gap:7px;
+    padding:7px 14px;border-radius:999px;
+    background:linear-gradient(180deg,rgba(251,191,36,.14),rgba(251,191,36,.05));
+    border:1px solid rgba(251,191,36,.3);
+    font-weight:700;font-size:13px;color:var(--amber);
+  }
+  .xp-pill .val{font-size:16px;font-variant-numeric:tabular-nums;transition:color .25s}
+  .xp-pill .val.bump{animation:bump .45s ease}
+  @keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.35);color:#fff}100%{transform:scale(1)}}
+
+  .progress-wrap{display:flex;align-items:center;gap:10px;min-width:180px}
+  .progress-track{flex:1;height:9px;border-radius:999px;background:var(--panel-3);border:1px solid var(--border);overflow:hidden}
+  .progress-fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .6s cubic-bezier(.4,0,.2,1)}
+  .progress-label{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  .ghost-btn{
+    background:transparent;border:1px solid var(--border-2);color:var(--muted);
+    padding:8px 13px;border-radius:9px;font-size:12.5px;font-weight:600;cursor:pointer;transition:.18s;
+  }
+  .ghost-btn:hover{color:var(--text);border-color:var(--accent);background:rgba(34,211,238,.06)}
+
+  /* ----------  Layout  ---------- */
+  .layout{
+    display:grid;grid-template-columns:300px minmax(0,1fr);
+    gap:26px;max-width:1240px;margin:0 auto;
+    padding:28px clamp(16px,4vw,40px) 80px;
+  }
+
+  /* ----------  Sidebar  ---------- */
+  .sidebar{display:flex;flex-direction:column;gap:18px;position:sticky;top:84px;align-self:start}
+  .panel{
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));
+    border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);
+  }
+  .panel-title{
+    font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted-2);
+    padding:15px 16px 9px;
+  }
+  .quest-list{list-style:none;margin:0;padding:4px 8px 10px;display:flex;flex-direction:column;gap:3px}
+  .quest{
+    display:flex;align-items:center;gap:11px;padding:10px 11px;border-radius:10px;cursor:pointer;
+    border:1px solid transparent;transition:.16s;color:var(--muted);
+  }
+  .quest:hover:not(.locked){background:rgba(255,255,255,.03);color:var(--text)}
+  .quest.active{background:rgba(34,211,238,.09);border-color:rgba(34,211,238,.35);color:var(--text)}
+  .quest.locked{opacity:.42;cursor:not-allowed}
+  .quest .marker{
+    width:26px;height:26px;flex:none;border-radius:8px;display:grid;place-items:center;
+    font-size:12px;font-weight:700;background:var(--panel-3);border:1px solid var(--border-2);color:var(--muted);
+  }
+  .quest.active .marker{border-color:var(--accent);color:var(--accent)}
+  .quest.done .marker{background:var(--green-soft);border-color:rgba(52,211,153,.5);color:var(--green)}
+  .quest .q-meta{display:flex;flex-direction:column;min-width:0}
+  .quest .q-name{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .quest .q-sub{font-size:11px;color:var(--muted-2)}
+  .quest.capstone .q-sub{color:#c4b5fd}
+
+  .schema{padding:4px 14px 16px;display:flex;flex-direction:column;gap:12px}
+  .schema-table{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--panel-3)}
+  .schema-table summary{
+    cursor:pointer;list-style:none;padding:9px 12px;font-family:var(--mono);font-size:12.5px;font-weight:600;
+    color:var(--accent);display:flex;align-items:center;gap:8px;user-select:none;
+  }
+  .schema-table summary::-webkit-details-marker{display:none}
+  .schema-table summary::before{content:"▸";color:var(--muted-2);transition:.2s}
+  .schema-table[open] summary::before{transform:rotate(90deg)}
+  .schema-cols{padding:2px 12px 11px 30px;margin:0;font-family:var(--mono);font-size:11.5px;color:var(--muted);list-style:none}
+  .schema-cols li{padding:2px 0}
+  .schema-cols .type{color:var(--muted-2)}
+
+  /* ----------  Content  ---------- */
+  .content{min-width:0}
+  .card{
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));
+    border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);
+    padding:clamp(20px,3.2vw,34px);
+    animation:rise .4s cubic-bezier(.2,.7,.2,1);
+  }
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+  .level-head{display:flex;align-items:center;gap:13px;flex-wrap:wrap;margin-bottom:6px}
+  .badge{
+    font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;
+    padding:5px 11px;border-radius:999px;color:var(--accent);
+    background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.3);
+  }
+  .badge.cap{color:#c4b5fd;background:rgba(124,58,237,.14);border-color:rgba(124,58,237,.4)}
+  .badge.done{color:var(--green);background:var(--green-soft);border-color:rgba(52,211,153,.4)}
+  .level-head h1{font-size:clamp(22px,3.4vw,28px);margin:0;font-weight:800;letter-spacing:-.4px}
+
+  .lesson{color:var(--muted);font-size:15px;margin:14px 0 0;max-width:62ch}
+  .lesson code{font-family:var(--mono);font-size:.88em;background:var(--panel-3);padding:2px 6px;border-radius:5px;color:#bae6fd;border:1px solid var(--border)}
+
+  .task{
+    margin:20px 0 6px;padding:15px 17px;border-radius:12px;
+    background:linear-gradient(180deg,rgba(99,102,241,.1),rgba(99,102,241,.03));
+    border:1px solid rgba(99,102,241,.3);border-left:3px solid var(--accent-2);
+    font-size:15px;
+  }
+  .task b{color:#c7d2fe}
+
+  .editor-wrap{position:relative;margin-top:18px}
+  .editor-wrap .gutter{
+    position:absolute;top:0;left:0;width:40px;height:100%;border-right:1px solid var(--border);
+    background:var(--panel-3);border-radius:12px 0 0 12px;pointer-events:none;
+  }
+  textarea.editor{
+    width:100%;min-height:140px;resize:vertical;
+    font-family:var(--mono);font-size:14px;line-height:1.65;
+    color:#e8eef7;background:var(--panel-3);
+    border:1px solid var(--border-2);border-radius:12px;
+    padding:14px 16px 14px 54px;outline:none;tab-size:2;
+    transition:border-color .18s,box-shadow .18s;
+    caret-color:var(--accent);
+  }
+  textarea.editor:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(34,211,238,.14)}
+  textarea.editor::placeholder{color:var(--muted-2)}
+
+  .actions{display:flex;gap:11px;flex-wrap:wrap;margin-top:14px;align-items:center}
+  .btn{
+    border:none;cursor:pointer;font-weight:700;font-size:14px;
+    padding:11px 20px;border-radius:11px;display:inline-flex;align-items:center;gap:8px;
+    transition:transform .12s,box-shadow .2s,filter .2s;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn-run{
+    color:#04222a;background:linear-gradient(135deg,var(--accent),#38bdf8);
+    box-shadow:0 10px 24px -10px rgba(34,211,238,.7);
+  }
+  .btn-run:hover{filter:brightness(1.07)}
+  .btn-hint{
+    color:var(--amber);background:var(--amber-soft);border:1px solid rgba(251,191,36,.35);
+  }
+  .btn-hint:hover{background:rgba(251,191,36,.18)}
+  .btn-next{
+    color:#04221b;background:linear-gradient(135deg,var(--green),#22c55e);
+    box-shadow:0 10px 24px -10px rgba(52,211,153,.7);
+  }
+  .btn-next:hover{filter:brightness(1.07)}
+  .btn[disabled]{opacity:.5;cursor:not-allowed;filter:grayscale(.3)}
+  .kbd-hint{font-size:11.5px;color:var(--muted-2);margin-left:auto}
+  .kbd{font-family:var(--mono);background:var(--panel-3);border:1px solid var(--border-2);border-radius:5px;padding:1px 6px;font-size:11px}
+
+  .hint-box{
+    margin-top:14px;padding:13px 16px;border-radius:11px;font-size:14px;
+    background:var(--amber-soft);border:1px solid rgba(251,191,36,.35);color:#fde68a;
+    display:flex;gap:10px;align-items:flex-start;
+  }
+  .hint-box code{font-family:var(--mono);background:rgba(0,0,0,.3);padding:1px 6px;border-radius:5px;color:#fff7d6}
+
+  .feedback{margin-top:16px;padding:14px 17px;border-radius:12px;font-size:14.5px;display:flex;gap:11px;align-items:flex-start;animation:rise .25s ease}
+  .feedback .ico{font-size:18px;line-height:1.3}
+  .feedback.ok{background:var(--green-soft);border:1px solid rgba(52,211,153,.4);color:#a7f3d0}
+  .feedback.err{background:var(--red-soft);border:1px solid rgba(248,113,113,.35);color:#fecaca}
+  .feedback.warn{background:var(--amber-soft);border:1px solid rgba(251,191,36,.35);color:#fde68a}
+  .feedback b{color:#fff}
+
+  /* ----------  Result table  ---------- */
+  .result-block{margin-top:18px}
+  .result-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .result-head .lbl{font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted-2)}
+  .result-head .count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .table-scroll{overflow:auto;border:1px solid var(--border);border-radius:12px;max-height:340px}
+  table.grid{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:13px;white-space:nowrap}
+  table.grid th{
+    position:sticky;top:0;z-index:1;text-align:left;font-weight:700;color:#bae6fd;
+    background:var(--panel-3);padding:10px 14px;border-bottom:1px solid var(--border-2);
+  }
+  table.grid td{padding:9px 14px;border-bottom:1px solid var(--border);color:var(--text)}
+  table.grid tr:nth-child(even) td{background:rgba(255,255,255,.015)}
+  table.grid tr:last-child td{border-bottom:none}
+  table.grid td.null{color:var(--muted-2);font-style:italic}
+  .empty-rows{padding:16px;color:var(--muted);font-family:var(--mono);font-size:13px}
+
+  /* ----------  Capstone  ---------- */
+  .warn-banner{
+    margin:16px 0 4px;padding:12px 15px;border-radius:11px;font-size:13px;color:#fcd34d;
+    background:var(--amber-soft);border:1px solid rgba(251,191,36,.3);display:flex;gap:9px;align-items:flex-start;
+  }
+  .stage{
+    margin-top:22px;padding:20px;border-radius:14px;border:1px solid var(--border);background:var(--panel-2);
+  }
+  .stage.locked-stage{opacity:.5;filter:grayscale(.4)}
+  .stage h3{margin:0 0 4px;font-size:17px;display:flex;align-items:center;gap:9px}
+  .stage p{color:var(--muted);font-size:14px;margin:6px 0 0}
+  .login-form{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .login-form input{
+    flex:1;min-width:150px;font-family:var(--mono);font-size:13.5px;
+    background:var(--panel-3);border:1px solid var(--border-2);border-radius:10px;
+    color:var(--text);padding:11px 13px;outline:none;transition:.16s;
+  }
+  .login-form input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(34,211,238,.13)}
+  .login-form input::placeholder{color:var(--muted-2)}
+  .code-readout{
+    margin-top:14px;font-family:var(--mono);font-size:12.5px;line-height:1.7;
+    background:var(--panel-3);border:1px solid var(--border);border-radius:11px;padding:13px 15px;
+    overflow-x:auto;color:var(--muted);
+  }
+  .code-readout .k{color:#c4b5fd}
+  .code-readout .s{color:#fca5a5}
+  .code-readout .inj{color:#fff;background:rgba(248,113,113,.28);border-radius:3px;padding:0 2px;font-weight:700}
+  .code-readout .b{color:var(--accent)}
+  .auth-result{margin-top:14px}
+  .goal{font-size:13px;color:#c7d2fe;margin-top:12px;display:flex;gap:8px;align-items:center}
+  .goal .dot{width:8px;height:8px;border-radius:50%;background:var(--accent-2);box-shadow:0 0 10px var(--accent-2)}
+
+  /* ----------  Finale  ---------- */
+  .finale{text-align:center;padding:30px 10px}
+  .finale .big{font-size:54px;margin-bottom:8px}
+  .finale h2{font-size:26px;margin:0 0 8px}
+  .finale p{color:var(--muted);max-width:48ch;margin:0 auto}
+
+  /* ----------  Loading / overlay  ---------- */
+  .overlay{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(8,11,18,.92);backdrop-filter:blur(6px);transition:opacity .4s}
+  .overlay.hide{opacity:0;pointer-events:none}
+  .loader{display:flex;flex-direction:column;align-items:center;gap:18px;color:var(--muted);text-align:center;padding:20px}
+  .spinner{width:46px;height:46px;border-radius:50%;border:4px solid var(--border-2);border-top-color:var(--accent);animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .loader b{color:var(--text);font-size:16px}
+  .loader .err{color:var(--red);max-width:36ch}
+
+  /* ----------  Confetti  ---------- */
+  .confetti{position:fixed;top:-12px;width:9px;height:14px;z-index:50;border-radius:2px;pointer-events:none;animation:fall 1.5s ease-in forwards}
+  @keyframes fall{to{transform:translateY(105vh) rotate(620deg);opacity:.2}}
+
+  footer{text-align:center;color:var(--muted-2);font-size:12px;padding:0 20px 40px}
+  footer a{color:var(--muted);text-decoration:none;border-bottom:1px dotted var(--muted-2)}
+
+  /* ----------  Responsive  ---------- */
+  @media(max-width:860px){
+    .layout{grid-template-columns:1fr;gap:18px;padding-top:18px}
+    .sidebar{position:static}
+    .quest-list{flex-direction:row;overflow-x:auto;padding:8px;scrollbar-width:thin}
+    .quest{flex:none;min-width:158px}
+    .schema-wrap{display:none}
+    .kbd-hint{display:none}
+  }
+  @media(max-width:480px){
+    .stats{width:100%}
+    .progress-wrap{flex:1}
+    .actions{flex-direction:column;align-items:stretch}
+    .btn{justify-content:center}
+  }
+</style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div class="overlay" id="overlay">
+  <div class="loader" id="loader">
+    <div class="spinner"></div>
+    <b>Booting the SQLite engine…</b>
+    <span>Compiling SQLite to WebAssembly in your browser.</span>
+  </div>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">⚡</span>
+    <span>
+      <span class="grad">SQL Quest</span>
+      <small>learn SQL by playing</small>
+    </span>
+  </div>
+  <div class="stats">
+    <div class="xp-pill" title="Experience points">XP <span class="val" id="xpVal">0</span></div>
+    <div class="progress-wrap">
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <span class="progress-label" id="progressLabel">0 / 6</span>
+    </div>
+    <button class="ghost-btn" id="resetBtn">↺ Reset</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="sidebar">
+    <div class="panel">
+      <div class="panel-title">Quests</div>
+      <ul class="quest-list" id="questList"></ul>
+    </div>
+    <div class="panel schema-wrap">
+      <div class="panel-title">Schema reference</div>
+      <div class="schema" id="schemaBox"></div>
+    </div>
+  </aside>
+
+  <section class="content" id="content"><!-- rendered --></section>
+</main>
+
+<footer>
+  Real SQLite running in your browser via
+  <a href="https://sql.js.org" target="_blank" rel="noopener">sql.js</a> (WebAssembly).
+  Your progress is saved locally on this device.
+</footer>
+
+<!-- Only external dependency: sql.js from jsDelivr CDN -->
+<script src="https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/sql-wasm.js"></script>
+<script>
+"use strict";
+(function () {
+
+  /* ============================================================
+     1.  SEED DATA  —  a small, coherent e-commerce schema
+     ============================================================ */
+  const SCHEMA_SQL = `
+    CREATE TABLE customers (
+      id INTEGER PRIMARY KEY,
+      name TEXT,
+      country TEXT,
+      created_at TEXT
+    );
+    CREATE TABLE products (
+      id INTEGER PRIMARY KEY,
+      name TEXT,
+      price REAL,
+      category TEXT
+    );
+    CREATE TABLE orders (
+      id INTEGER PRIMARY KEY,
+      customer_id INTEGER,
+      product_id INTEGER,
+      quantity INTEGER,
+      status TEXT
+    );
+
+    INSERT INTO customers (id,name,country,created_at) VALUES
+      (1,'Amaka Okafor','Nigeria','2023-01-15'),
+      (2,'John Smith','USA','2023-02-20'),
+      (3,'Li Wei','China','2023-03-10'),
+      (4,'Maria Garcia','Spain','2023-01-25'),
+      (5,'Chidi Eze','Nigeria','2023-04-05'),
+      (6,'Emma Brown','UK','2023-02-14'),
+      (7,'Yuki Tanaka','Japan','2023-05-01'),
+      (8,'Fatima Bello','Nigeria','2023-03-22'),
+      (9,'Carlos Silva','Brazil','2023-06-11'),
+      (10,'Sophie Martin','France','2023-04-18'),
+      (11,'David Okon','Nigeria','2023-05-30'),
+      (12,'Anna Kowalski','Poland','2023-06-02');
+
+    INSERT INTO products (id,name,price,category) VALUES
+      (1,'Wireless Mouse',25.00,'Electronics'),
+      (2,'Mechanical Keyboard',80.00,'Electronics'),
+      (3,'Coffee Mug',12.50,'Home'),
+      (4,'Notebook',5.00,'Stationery'),
+      (5,'Desk Lamp',35.00,'Home'),
+      (6,'USB-C Cable',9.99,'Electronics'),
+      (7,'Water Bottle',18.00,'Home'),
+      (8,'Pen Set',7.50,'Stationery'),
+      (9,'Monitor Stand',45.00,'Home'),
+      (10,'Headphones',120.00,'Electronics');
+
+    INSERT INTO orders (id,customer_id,product_id,quantity,status) VALUES
+      (1,1,1,2,'delivered'),
+      (2,1,6,1,'delivered'),
+      (3,2,10,1,'shipped'),
+      (4,3,2,1,'delivered'),
+      (5,4,3,3,'pending'),
+      (6,5,5,1,'delivered'),
+      (7,5,4,5,'shipped'),
+      (8,6,10,1,'cancelled'),
+      (9,7,7,2,'delivered'),
+      (10,8,8,4,'pending'),
+      (11,9,1,1,'shipped'),
+      (12,10,9,1,'delivered'),
+      (13,11,2,1,'delivered'),
+      (14,12,6,3,'shipped'),
+      (15,2,7,2,'delivered'),
+      (16,3,4,10,'delivered'),
+      (17,8,3,2,'cancelled'),
+      (18,11,10,1,'pending');
+  `;
+
+  // Separate, disposable auth DB for the security capstone.
+  const AUTH_SQL = `
+    CREATE TABLE app_users (
+      id INTEGER PRIMARY KEY,
+      username TEXT,
+      password TEXT,
+      role TEXT
+    );
+    INSERT INTO app_users (id,username,password,role) VALUES
+      (1,'admin','S3cr3t!Adm1n','admin'),
+      (2,'amaka','hunter2','customer'),
+      (3,'john','qwerty99','customer');
+  `;
+
+  const SCHEMA_REF = [
+    { name:"customers", cols:[["id","INT"],["name","TEXT"],["country","TEXT"],["created_at","TEXT"]] },
+    { name:"products",  cols:[["id","INT"],["name","TEXT"],["price","REAL"],["category","TEXT"]] },
+    { name:"orders",    cols:[["id","INT"],["customer_id","INT"],["product_id","INT"],["quantity","INT"],["status","TEXT"]] },
+  ];
+
+  /* ============================================================
+     2.  CURRICULUM
+     ============================================================ */
+  const XP_PER_LEVEL = 100;
+  const HINT_COST = 25;
+
+  const LEVELS = [
+    {
+      id:1, type:"sql", title:"SELECT and FROM", sub:"The basics",
+      lesson:"Every query starts by choosing <em>what</em> columns you want (<code>SELECT</code>) and <em>where</em> they come from (<code>FROM</code>). The star <code>*</code> is shorthand for “every column”.",
+      task:"Return <b>all columns</b> for <b>every product</b> in the <code>products</code> table.",
+      starter:"SELECT * FROM products;",
+      solution:"SELECT * FROM products;",
+      orderMatters:false,
+      hint:"Use <code>SELECT * FROM products;</code> — the <code>*</code> grabs every column and there's no filter, so every row comes back."
+    },
+    {
+      id:2, type:"sql", title:"WHERE & filtering", sub:"Narrow it down",
+      lesson:"Add a <code>WHERE</code> clause to keep only the rows that match a condition. Text values must be wrapped in <code>'single quotes'</code>, and <code>=</code> tests for an exact match.",
+      task:"Return all customers who are from <b>Nigeria</b>.",
+      starter:"SELECT * FROM customers\nWHERE ...;",
+      solution:"SELECT * FROM customers WHERE country = 'Nigeria';",
+      orderMatters:false,
+      hint:"Filter with <code>WHERE country = 'Nigeria'</code>. Remember the single quotes around the text value."
+    },
+    {
+      id:3, type:"sql", title:"ORDER BY & LIMIT", sub:"Sort & trim",
+      lesson:"<code>ORDER BY</code> sorts your results — add <code>DESC</code> for high-to-low (default is <code>ASC</code>). <code>LIMIT</code> then caps how many rows come back, perfect for “top N” questions.",
+      task:"Return the <b>3 most expensive products</b> — all columns, highest price first.",
+      starter:"SELECT * FROM products\nORDER BY ...\nLIMIT ...;",
+      solution:"SELECT * FROM products ORDER BY price DESC LIMIT 3;",
+      orderMatters:true,
+      hint:"Sort with <code>ORDER BY price DESC</code> so the priciest is first, then add <code>LIMIT 3</code> to keep only the top three."
+    },
+    {
+      id:4, type:"sql", title:"Aggregates & GROUP BY", sub:"Summarise data",
+      lesson:"Aggregate functions like <code>COUNT()</code> and <code>SUM()</code> collapse many rows into one number. <code>GROUP BY</code> runs that aggregate <em>per group</em> — e.g. one total for each status.",
+      task:"For each order <b>status</b>, show the status and the <b>total quantity</b> ordered (use <code>SUM</code>).",
+      starter:"SELECT status, SUM(quantity)\nFROM orders\nGROUP BY ...;",
+      solution:"SELECT status, SUM(quantity) FROM orders GROUP BY status;",
+      orderMatters:false,
+      hint:"Group the rows with <code>GROUP BY status</code>, then <code>SUM(quantity)</code> totals the quantity inside each group."
+    },
+    {
+      id:5, type:"sql", title:"JOINs", sub:"Combine tables",
+      lesson:"Data is split across tables to avoid repetition. A <code>JOIN</code> stitches them back together by matching a key — here <code>orders.customer_id</code> lines up with <code>customers.id</code>, and <code>orders.product_id</code> with <code>products.id</code>.",
+      task:"List every order with the <b>customer's name</b>, the <b>product name</b>, and the <b>quantity</b> (three columns, in that order).",
+      starter:"SELECT customers.name, products.name, orders.quantity\nFROM orders\nJOIN customers ON ...\nJOIN products ON ...;",
+      solution:"SELECT customers.name, products.name, orders.quantity FROM orders JOIN customers ON orders.customer_id = customers.id JOIN products ON orders.product_id = products.id;",
+      orderMatters:false,
+      hint:"Start from <code>orders</code>, then <code>JOIN customers ON orders.customer_id = customers.id</code> and <code>JOIN products ON orders.product_id = products.id</code>."
+    },
+    {
+      id:6, type:"capstone", title:"AppSec: SQL Injection", sub:"Capstone — attack & defend",
+      lesson:"Time to think like a defender. When an app glues user input straight into a query string, attackers can rewrite the query itself — that's <strong>SQL injection</strong>. You'll exploit a vulnerable login on this sandboxed database, then rewrite it the safe way. <em>Understand the attack so you can prevent it.</em>",
+      hint:"Type the attack into the <b>username</b> field. Try <code>admin' --</code> (the <code>--</code> comments out the password check) or <code>' OR '1'='1' --</code> (makes the condition always true, then comments out the rest). Leave the password blank."
+    }
+  ];
+  const TOTAL = LEVELS.length;
+  const byId = id => LEVELS.find(l => l.id === id);
+
+  /* ============================================================
+     3.  STATE  (persisted in localStorage)
+     ============================================================ */
+  const STORE_KEY = "sqlquest.v1";
+  const defaultState = () => ({
+    xp:0, current:1,
+    completed:{}, hinted:{},
+    capstone:{ exploited:false, defended:false }
+  });
+  let state = load();
+
+  function load(){
+    try{
+      const raw = localStorage.getItem(STORE_KEY);
+      if(!raw) return defaultState();
+      const s = Object.assign(defaultState(), JSON.parse(raw));
+      s.completed = s.completed || {}; s.hinted = s.hinted || {};
+      s.capstone = Object.assign({exploited:false,defended:false}, s.capstone||{});
+      return s;
+    }catch(e){ return defaultState(); }
+  }
+  function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(e){} }
+
+  const isUnlocked = id => id === 1 || !!state.completed[id-1];
+  const completedCount = () => Object.values(state.completed).filter(Boolean).length;
+
+  /* ============================================================
+     4.  DATABASE  (sql.js)
+     ============================================================ */
+  let db = null, SQL = null;
+
+  function makeAuthDb(){
+    const d = new SQL.Database();
+    d.run(AUTH_SQL);
+    return d;
+  }
+
+  // Run a single SELECT, returning {columns, values}. Throws on SQL error.
+  function runQuery(sql){
+    const stmt = db.prepare(sql);
+    let columns = [];
+    try { columns = stmt.getColumnNames(); } catch(e){ columns = []; }
+    const values = [];
+    while (stmt.step()) values.push(stmt.get());
+    stmt.free();
+    return { columns, values };
+  }
+
+  /* ============================================================
+     5.  ANSWER VALIDATION
+     ============================================================ */
+  const norm = c => (c === null || c === undefined) ? " NULL" : String(c);
+  const rowKey = r => JSON.stringify(r.map(norm));
+
+  function validate(level, userRes){
+    const expected = runQuery(level.solution);
+    const e = expected, u = userRes;
+    const eCols = e.columns.length, uCols = u.columns.length || (u.values[0] ? u.values[0].length : 0);
+
+    if (u.values.length === 0 && e.values.length > 0)
+      return { ok:false, msg:`Your query came back <b>empty</b>, but the answer has <b>${e.values.length}</b> row(s). Your filter is probably too strict — double-check the condition.` };
+
+    if (uCols !== eCols)
+      return { ok:false, msg:`The result has <b>${uCols}</b> column(s), but this task expects <b>${eCols}</b>. Check exactly which columns you're selecting.` };
+
+    if (u.values.length !== e.values.length)
+      return { ok:false, msg:`Your query returned <b>${u.values.length}</b> row(s), but the answer has <b>${e.values.length}</b>. Your filter may be too broad or too narrow.` };
+
+    const uKeys = u.values.map(rowKey), eKeys = e.values.map(rowKey);
+    const uSorted = [...uKeys].sort(), eSorted = [...eKeys].sort();
+    const sameSet = uSorted.every((v,i) => v === eSorted[i]);
+    if (!sameSet)
+      return { ok:false, msg:`You've got the right shape, but the <b>values don't match</b>. Re-check your conditions, columns, and their order.` };
+
+    if (level.orderMatters){
+      const sameOrder = uKeys.every((v,i) => v === eKeys[i]);
+      if (!sameOrder)
+        return { ok:false, msg:`Right rows — <b>wrong order</b>. Check your <code>ORDER BY</code> direction (<code>ASC</code> vs <code>DESC</code>).` };
+    }
+    return { ok:true };
+  }
+
+  /* ============================================================
+     6.  DOM HELPERS
+     ============================================================ */
+  const $ = sel => document.querySelector(sel);
+  const el = (tag, cls, html) => { const n=document.createElement(tag); if(cls)n.className=cls; if(html!=null)n.innerHTML=html; return n; };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  function tableHTML(res){
+    if (!res.columns.length && !res.values.length)
+      return `<div class="empty-rows">— query ran, but returned no columns —</div>`;
+    let h = '<div class="table-scroll"><table class="grid"><thead><tr>';
+    res.columns.forEach(c => h += `<th>${esc(c)}</th>`);
+    h += "</tr></thead><tbody>";
+    if (!res.values.length){
+      h += `<tr><td colspan="${res.columns.length||1}" class="null">no rows</td></tr>`;
+    } else {
+      res.values.forEach(row => {
+        h += "<tr>";
+        row.forEach(cell => {
+          if (cell === null || cell === undefined) h += `<td class="null">NULL</td>`;
+          else h += `<td>${esc(cell)}</td>`;
+        });
+        h += "</tr>";
+      });
+    }
+    return h + "</tbody></table></div>";
+  }
+
+  /* ============================================================
+     7.  HUD  (xp, progress, quest list, schema)
+     ============================================================ */
+  function setXP(newVal, animate){
+    state.xp = Math.max(0, newVal);
+    const node = $("#xpVal");
+    node.textContent = state.xp;
+    if (animate){ node.classList.remove("bump"); void node.offsetWidth; node.classList.add("bump"); }
+  }
+
+  function renderHUD(){
+    $("#xpVal").textContent = state.xp;
+    const done = completedCount();
+    $("#progressFill").style.width = (done/TOTAL*100) + "%";
+    $("#progressLabel").textContent = `${done} / ${TOTAL}`;
+  }
+
+  function renderQuestList(){
+    const ul = $("#questList"); ul.innerHTML = "";
+    LEVELS.forEach(l => {
+      const done = !!state.completed[l.id];
+      const unlocked = isUnlocked(l.id);
+      const active = state.current === l.id;
+      const li = el("li", "quest" + (l.type==="capstone"?" capstone":"") + (done?" done":"") + (active?" active":"") + (!unlocked?" locked":""));
+      const marker = done ? "✓" : (unlocked ? l.id : "🔒");
+      li.innerHTML =
+        `<span class="marker">${marker}</span>
+         <span class="q-meta">
+           <span class="q-name">${esc(l.title)}</span>
+           <span class="q-sub">${esc(l.sub)}</span>
+         </span>`;
+      if (unlocked) li.addEventListener("click", () => selectLevel(l.id));
+      ul.appendChild(li);
+    });
+  }
+
+  function renderSchema(){
+    const box = $("#schemaBox"); box.innerHTML = "";
+    SCHEMA_REF.forEach((t,i) => {
+      const d = el("details", "schema-table"); if (i===0) d.open = true;
+      let cols = t.cols.map(c => `<li>${c[0]} <span class="type">${c[1]}</span></li>`).join("");
+      d.innerHTML = `<summary>${t.name}</summary><ul class="schema-cols">${cols}</ul>`;
+      box.appendChild(d);
+    });
+  }
+
+  /* ============================================================
+     8.  LEVEL RENDERING
+     ============================================================ */
+  function selectLevel(id){
+    if (!isUnlocked(id)) return;
+    state.current = id; save();
+    renderQuestList();
+    const l = byId(id);
+    if (l.type === "capstone") renderCapstone(l);
+    else renderSqlLevel(l);
+    window.scrollTo({top:0, behavior:"smooth"});
+  }
+
+  function renderSqlLevel(l){
+    const done = !!state.completed[l.id];
+    const content = $("#content");
+    content.innerHTML = `
+      <div class="card">
+        <div class="level-head">
+          <span class="badge ${done?'done':''}">${done?'✓ Completed':'Quest '+l.id}</span>
+          <h1>${esc(l.title)}</h1>
+        </div>
+        <p class="lesson">${l.lesson}</p>
+        <div class="task">🎯 <b>Task:</b> ${l.task}</div>
+
+        <div class="editor-wrap">
+          <div class="gutter"></div>
+          <textarea class="editor" id="editor" spellcheck="false" autocapitalize="off" autocomplete="off">${esc(l.starter)}</textarea>
+        </div>
+
+        <div class="actions">
+          <button class="btn btn-run" id="runBtn">▶ Run query</button>
+          <button class="btn btn-hint" id="hintBtn">💡 Hint <span style="opacity:.8;font-weight:600">(−${HINT_COST} XP)</span></button>
+          <span class="kbd-hint"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> to run</span>
+        </div>
+
+        <div id="hintBox"></div>
+        <div id="feedback"></div>
+        <div id="resultArea"></div>
+      </div>`;
+
+    const editor = $("#editor");
+    editor.addEventListener("keydown", e => {
+      if ((e.ctrlKey||e.metaKey) && e.key === "Enter"){ e.preventDefault(); runLevel(l); }
+      if (e.key === "Tab"){
+        e.preventDefault();
+        const s=editor.selectionStart, en=editor.selectionEnd;
+        editor.value = editor.value.slice(0,s) + "  " + editor.value.slice(en);
+        editor.selectionStart = editor.selectionEnd = s+2;
+      }
+    });
+    $("#runBtn").addEventListener("click", () => runLevel(l));
+    $("#hintBtn").addEventListener("click", () => revealHint(l));
+
+    if (state.hinted[l.id]) showHint(l);
+    if (done) showNextButton();
+  }
+
+  function runLevel(l){
+    const sql = $("#editor").value.trim();
+    const fb = $("#feedback"), area = $("#resultArea");
+    fb.innerHTML = "";
+
+    if (!sql){
+      fb.className = "feedback warn";
+      fb.innerHTML = `<span class="ico">✋</span><div>Write a query first, then hit Run.</div>`;
+      return;
+    }
+    if (!/^\s*(select|with)\b/i.test(sql)){
+      fb.className = "feedback warn";
+      fb.innerHTML = `<span class="ico">✋</span><div>This quest expects a <b>SELECT</b> query. Try reading data, not changing it.</div>`;
+      return;
+    }
+
+    let res;
+    try { res = runQuery(sql); }
+    catch(err){
+      fb.className = "feedback err";
+      fb.innerHTML = `<span class="ico">⚠️</span><div><b>SQLite error:</b> ${esc(err.message)}<br><span style="opacity:.85">Read it carefully — the database is telling you exactly what it didn't understand.</span></div>`;
+      area.innerHTML = "";
+      return;
+    }
+
+    // Always show what the query returned.
+    area.innerHTML = `
+      <div class="result-block">
+        <div class="result-head"><span class="lbl">Result</span><span class="count">${res.values.length} row(s)</span></div>
+        ${tableHTML(res)}
+      </div>`;
+
+    const verdict = validate(l, res);
+    if (verdict.ok){
+      fb.className = "feedback ok";
+      const firstTime = !state.completed[l.id];
+      fb.innerHTML = `<span class="ico">🎉</span><div><b>Correct!</b> ${firstTime ? `Quest complete — <b>+${XP_PER_LEVEL} XP</b>.` : "Nicely done."}</div>`;
+      completeLevel(l, firstTime);
+    } else {
+      fb.className = "feedback err";
+      fb.innerHTML = `<span class="ico">🤔</span><div>${verdict.msg}</div>`;
+    }
+  }
+
+  function completeLevel(l, firstTime){
+    if (firstTime){
+      state.completed[l.id] = true;
+      setXP(state.xp + XP_PER_LEVEL, true);
+      save();
+      renderHUD(); renderQuestList();
+      celebrate();
+    }
+    showNextButton();
+  }
+
+  function showNextButton(){
+    if ($("#nextBtn")) return;
+    const next = byId(state.current + 1);
+    const actions = $(".actions");
+    if (!actions) return;
+    if (next){
+      const b = el("button", "btn btn-next", `Next quest →`);
+      b.id = "nextBtn";
+      b.addEventListener("click", () => selectLevel(next.id));
+      actions.appendChild(b);
+    } else if (state.current === TOTAL){
+      const b = el("button", "btn btn-next", `🏁 See finale`);
+      b.id = "nextBtn";
+      b.addEventListener("click", renderFinale);
+      actions.appendChild(b);
+    }
+  }
+
+  function revealHint(l){
+    if (!state.hinted[l.id]){
+      state.hinted[l.id] = true;
+      setXP(state.xp - HINT_COST, true);
+      save(); renderHUD();
+    }
+    showHint(l);
+  }
+  function showHint(l){
+    const box = $("#hintBox");
+    if (!box) return;
+    box.innerHTML = `<div class="hint-box"><span>💡</span><div>${l.hint}</div></div>`;
+    const btn = $("#hintBtn");
+    if (btn){ btn.disabled = true; btn.innerHTML = "💡 Hint revealed"; }
+  }
+
+  /* ============================================================
+     9.  CAPSTONE  —  SQL injection: attack & defend
+     ============================================================ */
+  function escSql(s){ return esc(s); }
+
+  function renderCapstone(l){
+    const done = !!state.completed[l.id];
+    const cap = state.capstone;
+    const content = $("#content");
+    content.innerHTML = `
+      <div class="card">
+        <div class="level-head">
+          <span class="badge cap ${done?'done':''}">${done?'✓ Completed':'Capstone'}</span>
+          <h1>${esc(l.title)}</h1>
+        </div>
+        <p class="lesson">${l.lesson}</p>
+
+        <div class="warn-banner"><span>🛡️</span><div><b>Defensive education only.</b> This runs against a private, in-memory database inside your browser. Use these techniques only on systems you own or are authorised to test.</div></div>
+
+        <div class="actions" style="margin-top:18px">
+          <button class="btn btn-hint" id="hintBtn">💡 Hint <span style="opacity:.8;font-weight:600">(−${HINT_COST} XP)</span></button>
+        </div>
+        <div id="hintBox"></div>
+
+        <!-- STAGE 1: ATTACK -->
+        <div class="stage" id="stageAttack">
+          <h3>🔓 Stage 1 — Break in</h3>
+          <p>This login builds its query by <b>concatenating your input straight into a string</b>. There's an <code>admin</code> account, but you don't know its password. Log in as admin anyway.</p>
+          <div class="login-form">
+            <input id="vUser" placeholder="username" autocomplete="off" spellcheck="false" />
+            <input id="vPass" placeholder="password" autocomplete="off" spellcheck="false" />
+            <button class="btn btn-run" id="vLogin">Log in</button>
+          </div>
+          <div class="code-readout" id="vQuery"></div>
+          <div class="goal"><span class="dot"></span> Goal: authenticate as <b>admin</b> without the real password.</div>
+          <div class="auth-result" id="vResult"></div>
+        </div>
+
+        <!-- STAGE 2: DEFEND -->
+        <div class="stage ${cap.exploited?'':'locked-stage'}" id="stageDefend">
+          <h3>🛡️ Stage 2 — Lock it down</h3>
+          <p>${cap.exploited ? "Now the fix. A <b>parameterised query</b> sends the SQL and the values <em>separately</em>, so input can never become code. The same payload that just worked will now be treated as a literal string." : "🔒 Exploit the login above first to unlock the defence."}</p>
+          <div class="code-readout">
+<span class="b">// ❌ Vulnerable — input becomes part of the query</span>
+db.exec(<span class="s">"SELECT * FROM app_users WHERE username = '"</span> + user + <span class="s">"' AND password = '"</span> + pass + <span class="s">"'"</span>);
+
+<span class="b">// ✅ Safe — values are bound, never concatenated</span>
+<span class="k">const</span> stmt = db.prepare(<span class="s">"SELECT * FROM app_users WHERE username = ? AND password = ?"</span>);
+stmt.bind([user, pass]);   <span class="b">// the ? placeholders stay data, not SQL</span>
+          </div>
+          <div class="login-form">
+            <input id="sUser" placeholder="username" autocomplete="off" spellcheck="false" ${cap.exploited?'':'disabled'} />
+            <input id="sPass" placeholder="password" autocomplete="off" spellcheck="false" ${cap.exploited?'':'disabled'} />
+            <button class="btn btn-run" id="sLogin" ${cap.exploited?'':'disabled'}>Log in (secured)</button>
+          </div>
+          <div class="code-readout" id="sQuery"></div>
+          <div class="goal"><span class="dot"></span> Goal: try the <b>same injection</b> here and watch it get rejected.</div>
+          <div class="auth-result" id="sResult"></div>
+        </div>
+
+        <div class="actions" style="margin-top:22px">
+          <span class="kbd-hint" id="capState"></span>
+        </div>
+        <div id="feedback"></div>
+      </div>`;
+
+    $("#hintBtn").addEventListener("click", () => revealHint(l));
+    if (state.hinted[l.id]) showHint(l);
+
+    // --- Stage 1: vulnerable login ---
+    const vUser = $("#vUser"), vPass = $("#vPass");
+    const renderVQuery = () => {
+      const u = vUser.value, p = vPass.value;
+      $("#vQuery").innerHTML =
+        `<span class="b">SELECT</span> * <span class="b">FROM</span> app_users <span class="b">WHERE</span> username = '<span class="inj">${escSql(u)}</span>' <span class="b">AND</span> password = '<span class="inj">${escSql(p)}</span>'`;
+    };
+    vUser.addEventListener("input", renderVQuery);
+    vPass.addEventListener("input", renderVQuery);
+    renderVQuery();
+    $("#vLogin").addEventListener("click", () => attemptVulnerable(l));
+
+    // --- Stage 2: secured login ---
+    const sLogin = $("#sLogin");
+    if (sLogin) sLogin.addEventListener("click", () => attemptSecure(l));
+
+    updateCapState();
+    if (done) showCapDone();
+  }
+
+  function attemptVulnerable(l){
+    const u = $("#vUser").value, p = $("#vPass").value;
+    const out = $("#vResult");
+    const authDb = makeAuthDb();
+
+    // Vulnerable: concatenation.
+    const sql = "SELECT * FROM app_users WHERE username = '" + u + "' AND password = '" + p + "'";
+    let vulnRows = [];
+    try {
+      const r = authDb.exec(sql);
+      if (r.length) vulnRows = r[r.length-1].values;
+    } catch(err){
+      authDb.close();
+      out.innerHTML = `<div class="feedback err"><span class="ico">⚠️</span><div><b>SQL error:</b> ${esc(err.message)} — your payload broke the query syntax. Tweak it.</div></div>`;
+      return;
+    }
+
+    // Safe reference: would these credentials legitimately match?
+    let legit = false;
+    try {
+      const stmt = authDb.prepare("SELECT role FROM app_users WHERE username = ? AND password = ?");
+      stmt.bind([u, p]); if (stmt.step()) legit = true; stmt.free();
+    } catch(e){}
+    authDb.close();
+
+    if (vulnRows.length === 0){
+      out.innerHTML = `<div class="feedback err"><span class="ico">🚫</span><div><b>Access denied.</b> No row matched. Keep trying — you want to make the WHERE clause always true, or comment out the password check.</div></div>`;
+      return;
+    }
+
+    const role = vulnRows[0][3] || "user";
+    const name = vulnRows[0][1];
+    if (!legit){
+      // Injection succeeded.
+      out.innerHTML = `<div class="feedback ok"><span class="ico">💥</span><div><b>Bypassed!</b> You're logged in as <b>${esc(name)}</b> (role: <b>${esc(role)}</b>) — without valid credentials. Your input rewrote the query's logic. <b>That's SQL injection.</b> Now defend against it in Stage 2 ↓</div></div>`;
+      if (!state.capstone.exploited){
+        state.capstone.exploited = true; save();
+        unlockDefendStage();
+      }
+    } else {
+      out.innerHTML = `<div class="feedback warn"><span class="ico">🔑</span><div>Logged in as <b>${esc(name)}</b> with <em>real</em> credentials — that's the intended path. To demonstrate the vulnerability, log in <b>without</b> knowing the password (try an injection).</div></div>`;
+    }
+    updateCapState();
+  }
+
+  function unlockDefendStage(){
+    const stage = $("#stageDefend");
+    stage.classList.remove("locked-stage");
+    stage.querySelector("p").innerHTML = "Now the fix. A <b>parameterised query</b> sends the SQL and the values <em>separately</em>, so input can never become code. The same payload that just worked will now be treated as a literal string.";
+    ["sUser","sPass","sLogin"].forEach(id => { const n=$("#"+id); if(n) n.disabled = false; });
+    stage.scrollIntoView({behavior:"smooth", block:"center"});
+  }
+
+  function attemptSecure(l){
+    const u = $("#sUser").value, p = $("#sPass").value;
+    const out = $("#sResult");
+    const authDb = makeAuthDb();
+
+    $("#sQuery").innerHTML =
+      `<span class="b">prepare</span>(<span class="s">"... WHERE username = ? AND password = ?"</span>)<br>` +
+      `<span class="b">bind</span>([ <span class="inj">${escSql(JSON.stringify(u))}</span>, <span class="inj">${escSql(JSON.stringify(p))}</span> ])  <span class="b">// treated purely as data</span>`;
+
+    let row = null;
+    try {
+      const stmt = authDb.prepare("SELECT * FROM app_users WHERE username = ? AND password = ?");
+      stmt.bind([u, p]); if (stmt.step()) row = stmt.getAsObject(); stmt.free();
+    } catch(e){}
+    authDb.close();
+
+    const looksLikeInjection = /['";]|--|\/\*|\bor\b|=/i.test(u) || /['";]|--|\/\*|\bor\b/i.test(p);
+
+    if (row){
+      out.innerHTML = `<div class="feedback warn"><span class="ico">🔑</span><div>Logged in as <b>${esc(row.username)}</b> — those were valid credentials. To prove the defence, paste the injection that broke Stage 1 and watch it fail here.</div></div>`;
+    } else if (looksLikeInjection){
+      out.innerHTML = `<div class="feedback ok"><span class="ico">🛡️</span><div><b>Attack neutralised.</b> Your payload was compared as a <em>literal string</em> — no row has that exact username, so access is denied. The placeholder <code>?</code> kept your input as data, never code.</div></div>`;
+      if (!state.capstone.defended){ state.capstone.defended = true; save(); }
+      maybeFinishCapstone(l);
+    } else {
+      out.innerHTML = `<div class="feedback err"><span class="ico">🚫</span><div><b>Access denied.</b> Wrong credentials. Try the injection from Stage 1 here to confirm it no longer works.</div></div>`;
+    }
+    updateCapState();
+  }
+
+  function maybeFinishCapstone(l){
+    const cap = state.capstone;
+    if (cap.exploited && cap.defended && !state.completed[l.id]){
+      state.completed[l.id] = true;
+      setXP(state.xp + XP_PER_LEVEL, true);
+      save();
+      renderHUD(); renderQuestList();
+      celebrate();
+      showCapDone();
+    }
+  }
+
+  function showCapDone(){
+    const fb = $("#feedback");
+    fb.className = "feedback ok";
+    fb.innerHTML = `<span class="ico">🏆</span><div><b>Capstone complete — +${XP_PER_LEVEL} XP!</b> You exploited a vulnerable login <em>and</em> shut it down with parameterised queries. That single habit — never concatenate user input into SQL — prevents the overwhelming majority of injection bugs.</div>`;
+    const actions = $("#feedback").previousElementSibling;
+    if (actions && !$("#nextBtn")){
+      const b = el("button","btn btn-next","🏁 See finale"); b.id="nextBtn";
+      b.addEventListener("click", renderFinale);
+      actions.appendChild(b);
+    }
+  }
+
+  function updateCapState(){
+    const s = $("#capState"); if (!s) return;
+    const a = state.capstone.exploited ? "✅" : "⬜";
+    const d = state.capstone.defended ? "✅" : "⬜";
+    s.innerHTML = `${a} Exploited &nbsp;·&nbsp; ${d} Defended`;
+  }
+
+  /* ============================================================
+     10.  FINALE
+     ============================================================ */
+  function renderFinale(){
+    celebrate(); celebrate();
+    $("#content").innerHTML = `
+      <div class="card finale">
+        <div class="big">🏆</div>
+        <h2>You finished SQL Quest!</h2>
+        <p>You can now <b>SELECT</b>, <b>filter</b>, <b>sort</b>, <b>aggregate</b>, <b>JOIN</b> across tables — and you understand how SQL injection works and how to stop it. That's a genuinely useful foundation.</p>
+        <p style="margin-top:14px;color:var(--amber);font-weight:700">Final score: ${state.xp} XP</p>
+        <div class="actions" style="justify-content:center;margin-top:20px">
+          <button class="btn btn-run" id="replayBtn">↺ Replay a quest</button>
+        </div>
+      </div>`;
+    $("#replayBtn").addEventListener("click", () => selectLevel(1));
+  }
+
+  /* ============================================================
+     11.  CONFETTI
+     ============================================================ */
+  function celebrate(){
+    const colors = ["#22d3ee","#6366f1","#34d399","#fbbf24","#f472b6"];
+    for (let i=0;i<26;i++){
+      const c = el("div","confetti");
+      c.style.left = Math.random()*100 + "vw";
+      c.style.background = colors[i % colors.length];
+      c.style.animationDelay = (Math.random()*0.25) + "s";
+      c.style.transform = `rotate(${Math.random()*360}deg)`;
+      document.body.appendChild(c);
+      setTimeout(() => c.remove(), 1700);
+    }
+  }
+
+  /* ============================================================
+     12.  RESET
+     ============================================================ */
+  $("#resetBtn").addEventListener("click", () => {
+    if (!confirm("Reset all progress and XP? This can't be undone.")) return;
+    state = defaultState();
+    save();
+    renderHUD(); renderQuestList();
+    selectLevel(1);
+  });
+
+  /* ============================================================
+     13.  BOOT
+     ============================================================ */
+  function showLoadError(msg){
+    $("#loader").innerHTML =
+      `<div style="font-size:30px">⚠️</div>
+       <b>Couldn't load the SQL engine</b>
+       <span class="err">${esc(msg)}</span>
+       <span style="font-size:12px">Check your internet connection (the sql.js WebAssembly file loads from a CDN) and refresh.</span>`;
+  }
+
+  function boot(){
+    renderSchema();
+    renderHUD();
+    renderQuestList();
+
+    if (typeof initSqlJs !== "function"){
+      showLoadError("The sql.js script did not load from the CDN.");
+      return;
+    }
+    initSqlJs({ locateFile: f => `https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/${f}` })
+      .then(_SQL => {
+        SQL = _SQL;
+        db = new SQL.Database();
+        db.run(SCHEMA_SQL);
+        $("#overlay").classList.add("hide");
+        // Start at the furthest unlocked level the user was on.
+        const startId = isUnlocked(state.current) ? state.current : 1;
+        selectLevel(startId);
+      })
+      .catch(err => showLoadError(err && err.message ? err.message : String(err)));
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
